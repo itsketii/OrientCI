@@ -31,13 +31,12 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _init() async {
-    try {
-      await FirebaseService.init();
-    } catch (e) {
-      debugPrint('FirebaseService init error: $e');
-    }
-
-    await Future.delayed(const Duration(milliseconds: 1200));
+    await Future.wait([
+      FirebaseService.init().catchError((e) {
+        debugPrint('FirebaseService init error: $e');
+      }),
+      Future.delayed(const Duration(seconds: 3)),
+    ]);
 
     if (!mounted) return;
     if (!FirebaseService.isLoggedIn) {

@@ -47,7 +47,7 @@ extension OrientRoleX on OrientRole {
   String get homeRoute => switch (this) {
         OrientRole.enseignant => '/dossier',
         OrientRole.directeurEcole => '/directeur',
-        OrientRole.iepoDrena => '/validation',
+        OrientRole.iepoDrena => '/iepp',
         OrientRole.auditeurHabg => '/admin',
         OrientRole.administrateur => '/admin',
         OrientRole.anonyme => '/login',

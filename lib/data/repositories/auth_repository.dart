@@ -84,12 +84,14 @@ class AuthRepository {
     ].where((e) => e != null).toList();
     if (errors.isNotEmpty) return Err(errors.first!);
 
+    User? createdUser;
     try {
       final cred = await _auth.createUserWithEmailAndPassword(
         email: FirebaseService.emailFor(m),
         password: pin,
       );
-      final uid = cred.user!.uid;
+      createdUser = cred.user;
+      final uid = createdUser!.uid;
       final now = DateTime.now();
       final dossierRef = _db.collection('dossiers').doc();
 
@@ -121,13 +123,22 @@ class AuthRepository {
 
       await FirebaseService.loadProfile();
       await DeviceSession.bind(m);
-      await AuditService.append(event: 'inscription', actorRef: m);
+      try {
+        await AuditService.append(event: 'inscription', actorRef: m);
+      } catch (_) {
+        // L'audit est best-effort : l'inscription ne doit pas échouer pour ça.
+      }
 
       return const Ok(null);
     } on FirebaseAuthException catch (e) {
       return Err(_friendlyMessage(e));
-    } catch (_) {
-      return const Err('Erreur lors de la création du compte. Vérifiez votre connexion internet.');
+    } on FirebaseException catch (e) {
+      // Firestore a échoué après la création du compte Auth → nettoyage.
+      await createdUser?.delete().catchError((_) => null);
+      return Err('Erreur de configuration du compte (${e.code}) : ${e.message ?? 'inconnue'}');
+    } catch (e) {
+      await createdUser?.delete().catchError((_) => null);
+      return Err('Erreur inattendue : ${e.toString()}');
     }
   }
 

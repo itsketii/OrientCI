@@ -64,6 +64,25 @@ class PosteRepository {
     }
   }
 
+  /// Stats par statut pour une circonscription donnée (tableau de bord IEPP).
+  Future<Result<Map<String, int>, String>> fetchStatsByCirconscription(
+      String circonscription) async {
+    try {
+      final snap = await _db
+          .collection('postes_vacants')
+          .where('circonscription', isEqualTo: circonscription)
+          .get();
+      final stats = <String, int>{'en_attente': 0, 'valide': 0, 'rejete': 0};
+      for (final d in snap.docs) {
+        final s = (d.data()['statut_validation'] as String?) ?? 'en_attente';
+        stats[s] = (stats[s] ?? 0) + 1;
+      }
+      return Ok(stats);
+    } catch (e) {
+      return Err('Impossible de charger les statistiques : ${e.toString()}');
+    }
+  }
+
   Future<Result<void, String>> declarerPoste(PosteVacant poste) async {
     try {
       final actor = FirebaseService.currentMatricule ?? 'inconnu';
