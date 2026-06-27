@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 
@@ -28,8 +28,6 @@ class KeyManager {
 
   static Future<void> clearAll() => _storage.deleteAll();
 
-  // 256 bits from Random.secure() — cryptographically strong CSPRNG.
-  // Ancien code utilisait identityHashCode + DateTime (prévisible, non sûr).
   static String _generateSecureKey() {
     final rand = Random.secure();
     final bytes = Uint8List(32);
@@ -40,14 +38,20 @@ class KeyManager {
   }
 
   static Future<bool> requireBiometricUnlock() async {
-    final auth = LocalAuthentication();
-    final canCheck =
-        await auth.canCheckBiometrics || await auth.isDeviceSupported();
-    if (!canCheck) return true;
-    return auth.authenticate(
-      localizedReason: 'Confirmez votre identité pour continuer',
-      options:
-          const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
-    );
+    if (kIsWeb) return true;
+
+    try {
+      final auth = LocalAuthentication();
+      final canCheck =
+          await auth.canCheckBiometrics || await auth.isDeviceSupported();
+      if (!canCheck) return true;
+      return auth.authenticate(
+        localizedReason: 'Confirmez votre identité pour continuer',
+        options:
+            const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+      );
+    } catch (_) {
+      return true;
+    }
   }
 }

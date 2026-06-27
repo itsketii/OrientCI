@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../core/network/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../domain/models/poste_vacant.dart';
+import '../../../routing/role.dart';
 import '../viewmodel/postes_view_model.dart';
 
 class PostesScreen extends StatefulWidget {
@@ -21,14 +23,19 @@ class _PostesScreenState extends State<PostesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final role = OrientRoleX.fromString(SupabaseService.currentRole);
+    final canDeclare = role.canDeclareVacancy;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Postes vacants')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showDeclareDialog(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Déclarer'),
-        backgroundColor: OrientColors.orange,
-      ),
+      floatingActionButton: canDeclare
+          ? FloatingActionButton.extended(
+              onPressed: () => _showDeclareDialog(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Déclarer'),
+              backgroundColor: OrientColors.orange,
+            )
+          : null,
       body: Consumer<PostesViewModel>(
         builder: (context, vm, _) {
           if (vm.loading) {
@@ -111,7 +118,9 @@ class _PostesScreenState extends State<PostesScreen> {
             ElevatedButton(
               onPressed: () async {
                 if (matiereCtrl.text.trim().isEmpty ||
-                    regionCtrl.text.trim().isEmpty) return;
+                    regionCtrl.text.trim().isEmpty) {
+                  return;
+                }
                 final vm = context.read<PostesViewModel>();
                 final poste = PosteVacant(
                   id: '',
@@ -168,12 +177,11 @@ class _PosteCard extends StatelessWidget {
               ),
             ),
             Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: _urgenceColor.withValues(alpha:0.12),
+                color: _urgenceColor.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: _urgenceColor.withValues(alpha:0.4)),
+                border: Border.all(color: _urgenceColor.withValues(alpha: 0.4)),
               ),
               child: Text(
                 poste.urgenceLabel,

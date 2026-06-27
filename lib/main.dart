@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'core/network/supabase_client.dart';
 import 'core/theme/app_theme.dart';
-import 'data/local/database_helper.dart';
 import 'data/repositories/auth_repository.dart';
 import 'data/repositories/dossier_repository.dart';
 import 'data/repositories/poste_repository.dart';
@@ -29,9 +28,7 @@ Future<void> main() async {
 
   // Restaure la session locale (Keystore Android / Keychain iOS)
   await SupabaseService.init();
-
-  // Initialise la base SQLite chiffrée (crée + seed si première installation)
-  await DatabaseHelper.instance();
+  // La base SQLite est initialisée dans SplashScreen avec gestion d'erreur.
 
   runApp(
     MultiProvider(

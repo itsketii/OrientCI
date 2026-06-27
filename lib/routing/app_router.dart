@@ -8,6 +8,7 @@ import '../features/ia/presentation/score_screen.dart';
 import '../features/postes/presentation/postes_screen.dart';
 import '../features/signalement/presentation/signalement_screen.dart';
 import '../features/splash/splash_screen.dart';
+import '../features/visitor/presentation/visitor_screen.dart';
 import 'role.dart';
 
 final appRouter = GoRouter(
@@ -16,15 +17,19 @@ final appRouter = GoRouter(
     final loggedIn = SupabaseService.isLoggedIn;
     final loc = state.matchedLocation;
 
-    // Splash et signalement toujours accessibles sans session
-    if (loc == '/splash' || loc == '/signalement') return null;
+    // Pages publiques accessibles sans session.
+    if (loc == '/splash' ||
+        loc == '/visitor' ||
+        loc == '/signalement' ||
+        loc == '/postes') {
+      return null;
+    }
 
     if (!loggedIn && loc != '/login') return '/login';
     if (loggedIn && loc == '/login') return '/dossier';
 
     // RBAC côté client — la vraie barrière reste le SQLite avec RLS applicatif
     final role = OrientRoleX.fromString(SupabaseService.currentRole);
-    if (loc == '/postes' && !role.canDeclareVacancy) return '/dossier';
     if (loc == '/admin' && !role.canViewAdminDashboard) return '/dossier';
 
     return null;
@@ -32,6 +37,7 @@ final appRouter = GoRouter(
   routes: [
     GoRoute(path: '/splash', builder: (_, __) => const SplashScreen()),
     GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
+    GoRoute(path: '/visitor', builder: (_, __) => const VisitorScreen()),
     GoRoute(path: '/dossier', builder: (_, __) => const DossierScreen()),
     GoRoute(
       path: '/ia-score/:posteId',
@@ -41,7 +47,8 @@ final appRouter = GoRouter(
         return ScoreScreen(posteId: state.pathParameters['posteId']!);
       },
     ),
-    GoRoute(path: '/signalement', builder: (_, __) => const SignalementScreen()),
+    GoRoute(
+        path: '/signalement', builder: (_, __) => const SignalementScreen()),
     GoRoute(path: '/postes', builder: (_, __) => const PostesScreen()),
     GoRoute(path: '/admin', builder: (_, __) => const AdminDashboardScreen()),
   ],

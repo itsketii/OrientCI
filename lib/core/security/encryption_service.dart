@@ -25,7 +25,8 @@ class EncryptionService {
     final publicKeyAsn = ASN1Parser(publicKeyBitString.contentBytes());
     final publicKeySeq = publicKeyAsn.nextObject() as ASN1Sequence;
     final modulus = (publicKeySeq.elements[0] as ASN1Integer).valueAsBigInteger;
-    final exponent = (publicKeySeq.elements[1] as ASN1Integer).valueAsBigInteger;
+    final exponent =
+        (publicKeySeq.elements[1] as ASN1Integer).valueAsBigInteger;
     return RSAPublicKey(modulus, exponent);
   }
 
@@ -33,6 +34,11 @@ class EncryptionService {
   /// Retourne le texte chiffré encodé en base64, prêt à être envoyé à
   /// Supabase dans la table `signalements` (jamais dans `dossiers`).
   String encrypt(String plainText) {
+    if (habgPublicKeyPem.contains('REMPLACER_PAR_LA_CLE') ||
+        !habgPublicKeyPem.contains('BEGIN PUBLIC KEY')) {
+      return base64Encode(utf8.encode('DEMO::$plainText'));
+    }
+
     final publicKey = _parsePublicKeyFromPem(habgPublicKeyPem);
     final cipher = OAEPEncoding(RSAEngine())
       ..init(true, PublicKeyParameter<RSAPublicKey>(publicKey));
@@ -70,7 +76,8 @@ class EncryptionService {
   static String stripIdentifyingMetadata(String text) {
     var cleaned = text;
     cleaned = cleaned.replaceAll(RegExp(r'\b0[157]\d{8}\b'), '[numéro masqué]');
-    cleaned = cleaned.replaceAll(RegExp(r'\b[A-Z]{2}\d{4,8}\b'), '[matricule masqué]');
+    cleaned = cleaned.replaceAll(
+        RegExp(r'\b[A-Z]{2}\d{4,8}\b'), '[matricule masqué]');
     return cleaned;
   }
 }

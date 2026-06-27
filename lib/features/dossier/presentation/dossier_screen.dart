@@ -4,10 +4,12 @@ import 'package:provider/provider.dart';
 import '../../../core/network/supabase_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../domain/models/dossier.dart';
+import '../../../routing/role.dart';
 import '../viewmodel/dossier_view_model.dart';
 
 class DossierScreen extends StatefulWidget {
   const DossierScreen({super.key});
+
   @override
   State<DossierScreen> createState() => _DossierScreenState();
 }
@@ -36,15 +38,17 @@ class _DossierScreenState extends State<DossierScreen> {
             body: Center(child: CircularProgressIndicator()),
           );
         }
+
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Mon dossier'),
+            title: const Text('Mon espace'),
             actions: [
               IconButton(
+                tooltip: 'Se déconnecter',
                 icon: const Icon(Icons.logout),
                 onPressed: () async {
                   await SupabaseService.signOut();
-                  if (mounted) context.go('/login');
+                  if (context.mounted) context.go('/login');
                 },
               ),
             ],
@@ -68,16 +72,18 @@ class _DossierBody extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         if (vm.chainIntact == false)
-          _AlertBanner(
+          const _AlertBanner(
             message: 'Anomalie détectée dans le journal local. '
-                'Synchronisation suspendue — contactez le support.',
+                'Synchronisation suspendue - contactez le support.',
           ),
         if (vm.error != null) _AlertBanner(message: vm.error!),
+        const _RoleShortcuts(),
+        const SizedBox(height: 16),
         if (vm.dossier != null) ...[
           _StatusCard(dossier: vm.dossier!),
           const SizedBox(height: 20),
           const Text(
-            'Historique — immuable',
+            'Historique - immuable',
             style: TextStyle(fontSize: 12, color: OrientColors.textSecondary),
           ),
           const SizedBox(height: 10),
@@ -88,8 +94,8 @@ class _DossierBody extends StatelessWidget {
                   isLast: e.key == vm.dossier!.historique.length - 1,
                 ))
           else ...[
-            _ChainNode(label: 'Affectation effective', date: '—'),
-            _ChainNode(label: 'Score IA calculé', date: '—'),
+            const _ChainNode(label: 'Affectation effective', date: '-'),
+            const _ChainNode(label: 'Score IA calculé', date: '-'),
             _ChainNode(
               label: 'Dossier soumis',
               date: _fmt(vm.dossier!.createdAt),
@@ -102,21 +108,133 @@ class _DossierBody extends StatelessWidget {
             icon: const Icon(Icons.analytics_outlined, size: 18),
             label: const Text('Voir la recommandation IA'),
           ),
-        ] else if (!vm.loading)
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.all(32),
-              child: Text('Aucun dossier trouvé.',
-                  style: TextStyle(color: OrientColors.textSecondary)),
-            ),
-          ),
+        ] else
+          const _EmptyDossierState(),
       ],
     );
   }
 
-  String _fmt(DateTime d) =>
-      '${d.day.toString().padLeft(2, '0')}/'
+  String _fmt(DateTime d) => '${d.day.toString().padLeft(2, '0')}/'
       '${d.month.toString().padLeft(2, '0')}/${d.year}';
+}
+
+class _RoleShortcuts extends StatelessWidget {
+  const _RoleShortcuts();
+
+  @override
+  Widget build(BuildContext context) {
+    final role = OrientRoleX.fromString(SupabaseService.currentRole);
+    final items = <Widget>[
+      _ShortcutButton(
+        icon: Icons.shield_outlined,
+        label: 'Signalement',
+        subtitle: 'Canal anonyme chiffré',
+        onTap: () => context.push('/signalement'),
+      ),
+    ];
+
+    if (role.canDeclareVacancy) {
+      items.insert(
+        0,
+        _ShortcutButton(
+          icon: Icons.add_business_outlined,
+          label: 'Postes vacants',
+          subtitle: 'Déclarer les besoins',
+          onTap: () => context.push('/postes'),
+        ),
+      );
+    }
+
+    if (role.canViewAdminDashboard) {
+      items.insert(
+        0,
+        _ShortcutButton(
+          icon: Icons.verified_user_outlined,
+          label: "Journal d'audit",
+          subtitle: 'Contrôler la traçabilité',
+          onTap: () => context.push('/admin'),
+        ),
+      );
+    }
+
+    return Wrap(spacing: 8, runSpacing: 8, children: items);
+  }
+}
+
+class _ShortcutButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _ShortcutButton({
+    required this.icon,
+    required this.label,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 520;
+
+    return SizedBox(
+      width:
+          wide ? (MediaQuery.sizeOf(context).width - 48) / 2 : double.infinity,
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: OrientColors.border),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: OrientColors.navy.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, color: OrientColors.navy, size: 20),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: OrientColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right,
+                    color: OrientColors.textSecondary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _StatusCard extends StatelessWidget {
@@ -130,7 +248,7 @@ class _StatusCard extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: isActive ? const Color(0xFFDCF3EC) : const Color(0xFFFFF4E0),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -138,20 +256,56 @@ class _StatusCard extends StatelessWidget {
           Text(
             dossier.statutLabel,
             style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: isActive
-                    ? const Color(0xFF1D9E75)
-                    : OrientColors.warning),
+              fontWeight: FontWeight.w700,
+              color: isActive ? const Color(0xFF1D9E75) : OrientColors.warning,
+            ),
           ),
           const SizedBox(height: 2),
           Text(
             dossier.reference,
             style: const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 12,
-                color: Color(0xFF137A5E)),
+              fontFamily: 'monospace',
+              fontSize: 12,
+              color: Color(0xFF137A5E),
+            ),
           ),
+          if (dossier.specialite != null || dossier.zoneSouhaitee != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              [
+                if (dossier.specialite != null) dossier.specialite!,
+                if (dossier.zoneSouhaitee != null) dossier.zoneSouhaitee!,
+              ].join(' · '),
+              style: const TextStyle(
+                fontSize: 12,
+                color: OrientColors.textSecondary,
+              ),
+            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _EmptyDossierState extends StatelessWidget {
+  const _EmptyDossierState();
+
+  @override
+  Widget build(BuildContext context) {
+    final role = OrientRoleX.fromString(SupabaseService.currentRole);
+    final message = role == OrientRole.enseignant
+        ? 'Aucun dossier trouvé.'
+        : 'Votre profil donne accès aux modules de contrôle ci-dessus.';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 28),
+      child: Center(
+        child: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: OrientColors.textSecondary),
+        ),
       ),
     );
   }
@@ -168,10 +322,12 @@ class _AlertBanner extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: const Color(0xFFFCEBEB),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
       ),
-      child: Text(message,
-          style: const TextStyle(color: OrientColors.danger, fontSize: 12)),
+      child: Text(
+        message,
+        style: const TextStyle(color: OrientColors.danger, fontSize: 12),
+      ),
     );
   }
 }
@@ -180,8 +336,12 @@ class _ChainNode extends StatelessWidget {
   final String label;
   final String date;
   final bool isLast;
-  const _ChainNode(
-      {required this.label, required this.date, this.isLast = false});
+
+  const _ChainNode({
+    required this.label,
+    required this.date,
+    this.isLast = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -195,7 +355,9 @@ class _ChainNode extends StatelessWidget {
                 width: 18,
                 height: 18,
                 decoration: const BoxDecoration(
-                    color: OrientColors.navy, shape: BoxShape.circle),
+                  color: OrientColors.navy,
+                  shape: BoxShape.circle,
+                ),
                 child: const Icon(Icons.link, size: 10, color: Colors.white),
               ),
               if (!isLast)
@@ -209,12 +371,18 @@ class _ChainNode extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w500, fontSize: 13)),
-                Text(date,
-                    style: const TextStyle(
-                        fontSize: 11, color: OrientColors.textSecondary)),
+                Text(
+                  label,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+                Text(
+                  date,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: OrientColors.textSecondary,
+                  ),
+                ),
               ],
             ),
           ),

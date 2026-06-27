@@ -4,9 +4,6 @@ import '../../core/network/supabase_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/local/database_helper.dart';
 
-/// Affiché au démarrage pendant l'initialisation de la base SQLite.
-/// Redirige automatiquement vers /dossier si une session est active,
-/// sinon vers /login.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -17,7 +14,6 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  late final Animation<double> _fadeAnim;
   late final Animation<double> _scaleAnim;
 
   @override
@@ -25,10 +21,10 @@ class _SplashScreenState extends State<SplashScreen>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 900),
+      duration: const Duration(milliseconds: 700),
     );
-    _fadeAnim = CurvedAnimation(parent: _controller, curve: Curves.easeIn);
-    _scaleAnim = Tween<double>(begin: 0.85, end: 1.0).animate(
+    // Démarre à 0.88 → 1.0 (jamais invisible — le contenu est toujours visible)
+    _scaleAnim = Tween<double>(begin: 0.88, end: 1.0).animate(
       CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
     );
     _controller.forward();
@@ -36,10 +32,17 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _init() async {
-    // Assure que la DB est initialisée (seed données de démo si première fois)
-    await DatabaseHelper.instance();
+    try {
+      await DatabaseHelper.instance();
+    } catch (e) {
+      // La base a échoué à s'ouvrir (SQLCipher non disponible, chemin invalide…)
+      // On continue quand même : l'utilisateur verra une erreur sur l'écran suivant.
+      debugPrint('DatabaseHelper init error: $e');
+    }
+
     // Laisse l'animation se terminer
-    await Future.delayed(const Duration(milliseconds: 1400));
+    await Future.delayed(const Duration(milliseconds: 1200));
+
     if (!mounted) return;
     context.go(SupabaseService.isLoggedIn ? '/dossier' : '/login');
   }
@@ -55,43 +58,50 @@ class _SplashScreenState extends State<SplashScreen>
     return Scaffold(
       backgroundColor: OrientColors.navy,
       body: Center(
-        child: FadeTransition(
-          opacity: _fadeAnim,
-          child: ScaleTransition(
-            scale: _scaleAnim,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Image.asset(
-                  'assets/images/logo.png',
-                  width: 140,
-                  errorBuilder: (_, __, ___) => const Icon(
-                    Icons.explore,
-                    color: OrientColors.orange,
-                    size: 80,
-                  ),
+        child: ScaleTransition(
+          scale: _scaleAnim,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Logo — fallback icône si le fichier n'est pas encore placé
+              Image.asset(
+                'assets/images/logo.png',
+                width: 130,
+                errorBuilder: (_, __, ___) => const Icon(
+                  Icons.explore,
+                  color: OrientColors.orange,
+                  size: 80,
                 ),
-                const SizedBox(height: 24),
-                const Text(
-                  'ORIENTCI',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 2.5,
-                  ),
+              ),
+              const SizedBox(height: 24),
+              const Text(
+                'ORIENTCI',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 2.5,
                 ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Chaque affectation, tracée et juste.',
-                  style: TextStyle(
-                    color: Color(0xFFB7C0E6),
-                    fontSize: 13,
-                    letterSpacing: 0.3,
-                  ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Chaque affectation, tracée et juste.',
+                style: TextStyle(
+                  color: Color(0xFFB7C0E6),
+                  fontSize: 13,
+                  letterSpacing: 0.3,
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 40),
+              const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: OrientColors.orange,
+                ),
+              ),
+            ],
           ),
         ),
       ),
