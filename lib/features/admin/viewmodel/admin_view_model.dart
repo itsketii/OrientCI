@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import '../../../data/local/database_helper.dart';
+import '../../../core/firebase/audit_service.dart';
 
 class AdminViewModel extends ChangeNotifier {
   List<Map<String, dynamic>> _auditLogs = [];
@@ -16,13 +16,7 @@ class AdminViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final db = await DatabaseHelper.instance();
-      final rows = await db.query(
-        'audit_log',
-        orderBy: 'seq DESC',
-        limit: 100,
-      );
-      _auditLogs = rows.cast<Map<String, dynamic>>();
+      _auditLogs = await AuditService.recent(limit: 100);
     } catch (e) {
       _error = 'Impossible de charger les journaux : ${e.toString()}';
     }

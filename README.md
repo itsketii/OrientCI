@@ -1,77 +1,79 @@
-# OrientCI — Scaffold Flutter
+# OrientCI — 100% plan Spark (gratuit), sans Cloud Functions
 
-Projet généré à partir du cahier des charges `OrientCI_CDC_Final.docx`.
-Charte graphique appliquée : bleu marine `#1B2A6B` + orange `#E8541A`
-(extraits du logo boussole + silhouette).
+## Pourquoi ce changement
 
-## Ce qui a changé par rapport au cahier des charges initial
+Les Cloud Functions exigent le plan **Blaze** (carte bancaire requise,
+même si le quota gratuit est large). Sans accès à Blaze, il fallait
+retirer toute Cloud Function — ce qui a forcé à revoir l'authentification
+en profondeur. Bonne nouvelle : le résultat est plus simple, et toujours
+sécurisé.
 
-Le CDC prévoyait Hive pour le cache hors-ligne. Sur demande, ce scaffold
-utilise **SQLite chiffré (SQLCipher)** à la place :
+## L'idée centrale : Firebase Auth fait le travail à notre place
 
-- requêtes relationnelles (jointures dossier ↔ historique ↔ postes), plus
-  adaptées qu'un store clé-valeur dès que les écrans croisent plusieurs
-  entités ;
-- chaque ligne du journal d'audit local est chaînée par hachage SHA-256
-  (`audit_log` dans `database_helper.dart`) : toute modification
-  rétroactive casse la chaîne et bloque la synchronisation. C'est la même
-  logique d'intégrité que le journal d'audit Supabase, mais disponible
-  même hors connexion — cohérent avec l'esprit « chaque affectation,
-  tracée » qui donne son nom au projet.
-- la base est chiffrée avec une clé 256 bits stockée dans l'Android
-  Keystore / iOS Keychain (`flutter_secure_storage`), jamais en clair sur
-  le disque.
+Le matricule devient un email synthétique (`MATRICULE@orientci.app`) et
+le **PIN devient littéralement le mot de passe Firebase Auth**. Google
+gère le stockage et la vérification du secret — on n'écrit ni ne lit
+jamais de hash nous-mêmes, ce qui est en réalité *plus* sûr que notre
+ancien système (PBKDF2 fait main dans une Cloud Function).
 
-## Renforcement de la sécurité par rapport au CDC
+Ce que ça change concrètement :
 
-| Mesure | Où | Pourquoi |
-|---|---|---|
-| RLS Postgres par rôle | `supabase/migrations/0001_init_rls.sql` | La sécurité réelle est en base, pas dans l'app — un client compromis ne peut pas la contourner |
-| Signalements illisibles par l'app elle-même | même fichier, `signalement_no_select` | Même un administrateur système ne peut pas lire un signalement via l'API publique |
-| Chiffrement E2E RSA-OAEP 2048 | `core/security/encryption_service.dart` | Seule la clé privée HABG déchiffre, jamais le serveur |
-| Nettoyage des métadonnées identifiantes | même fichier, `stripIdentifyingMetadata` | Filtrage déterministe avant chiffrement (numéros, matricules) |
-| Verrou biométrique avant dossier/signalement | `core/security/key_manager.dart` | Couche locale en plus de l'OTP Supabase |
-| Clé SQLite dans le Keystore/Keychain | `key_manager.dart` | Empêche l'extraction de la base par copie du fichier seul |
-| Chaîne de hachage du journal d'audit local | `data/local/database_helper.dart` | Détection de falsification même hors-ligne |
-| Garde RBAC double (route + RLS) | `routing/app_router.dart` | Défense en profondeur |
+| Avant (Cloud Functions) | Maintenant (Spark) |
+|---|---|
+| `verifyCredentials` vérifie le PIN côté serveur | `signInWithEmailAndPassword` — Firebase Auth vérifie lui-même |
+| `registerTeacher` crée le compte + jeton personnalisé | `createUserWithEmailAndPassword` + écriture Firestore directe |
+| `changePin` côté serveur | `reauthenticateWithCredential` + `updatePassword` (natif Firebase Auth) |
+| Rôle = "custom claim" du jeton | Rôle = champ du document `users/{uid}`, lu via `get()` dans `firestore.rules` |
+| `getRecommendations` calculait le score côté serveur | Calcul refait côté client (`score_repository.dart`) |
+| `getAnalytics` agrégeait via Admin SDK | Requêtes `.count()` Firestore natives, gratuites, appelables direct depuis le client |
+| `getMyProfile` | Lecture directe `users/{uid}` (la règle autorise la lecture de son propre profil) |
+| `provisionStaff` (fonction serveur) | Même logique, mais en Dart : une seconde instance Firebase crée le compte sans déconnecter l'admin, puis le profil est écrit côté Firestore (la règle vérifie que seul un administrateur peut écrire un rôle ≠ enseignant) |
 
-Recommandations pour la suite (hors scaffold, à prévoir avant
-déploiement réel) :
-- pinning de certificat sur les appels Supabase ;
-- détection root/jailbreak avant accès au dossier ;
-- obfuscation du build release (`flutter build apk --obfuscate
-  --split-debug-info=...`) ;
-- audit de pénétration externe avant le pilote DRENA (déjà budgété dans
-  le CDC, section 6.7).
+## Compromis assumé
 
-## Structure
+Le score IA et les statistiques sont maintenant calculés **côté
+client** plutôt que sur un serveur infalsifiable. Ça ne touche pas à la
+sécurité des données elles-mêmes (les règles Firestore décident
+toujours seules quel poste est lisible, quel champ est modifiable,
+etc.) — seul l'affichage d'un score recalculé perd sa garantie
+"serveur unique source de vérité". Pour un hackathon ou une V1, c'est
+un compromis tout à fait raisonnable.
 
-```
-lib/
-  core/
-    theme/app_theme.dart          couleurs du logo
-    security/encryption_service.dart
-    security/key_manager.dart
-    network/supabase_client.dart
-  data/
-    local/database_helper.dart    SQLite chiffré + chaîne d'audit
-  routing/
-    role.dart, app_router.dart    RBAC
-  features/
-    auth/        connexion OTP
-    dossier/     historique en chaîne (signature visuelle du produit)
-    ia/          détail du score et justification
-    signalement/ formulaire anonyme + chiffrement avant envoi
-supabase/migrations/0001_init_rls.sql
-```
+## Comptes institutionnels
 
-## Pour démarrer
+Le tout premier compte administrateur doit être créé via un script
+**local** (`scripts/seed_first_admin.js`) — ce n'est pas une Cloud
+Function, donc pas besoin de Blaze, juste d'une clé de compte de
+service téléchargée depuis la console Firebase. Ensuite, tous les
+comptes suivants (directeur, IEPP/DRENA, auditeur, autre admin) se
+créent **directement depuis l'app**, écran "Provisionner un compte"
+accessible depuis le tableau de bord admin.
+
+## Mise en route
 
 ```bash
+flutterfire configure --project=<ton-projet-firebase>
 flutter pub get
-flutter run --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...
+
+firebase login
+firebase deploy --only firestore:rules,firestore:indexes
+# ⚠️ pas de --only functions : il n'y en a plus
+
+GOOGLE_APPLICATION_CREDENTIALS=service-account.json \
+  node scripts/seed_first_admin.js ADM001 123456
+node scripts/seed_textes_officiels.js
+
+flutter run
 ```
 
-Ce scaffold n'a pas été compilé dans cet environnement (pas d'accès au
-SDK Flutter ni à pub.dev depuis ce sandbox) : à tester en local avant le
-hackathon.
+Connecte-toi avec `ADM001` / `123456`, puis crée tes comptes
+Directeur/IEPP via l'écran "Provisionner un compte" du tableau de bord.
+
+## Pages (13)
+
+Authentification : Splash, Connexion, Inscription.
+Enseignant : Dossier, Postes vacants, Mes recommandations IA, Score IA.
+Directeur : Tableau de bord établissement.
+IEPP/DRENA : File de validation.
+Admin/Auditeur : Tableau de bord analytique, Journal d'audit, Provisionner un compte.
+Commun : Profil & sécurité, Textes officiels.

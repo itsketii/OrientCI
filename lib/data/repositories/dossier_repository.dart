@@ -1,32 +1,37 @@
-import 'dart:async';
 import '../../core/utils/result.dart';
-import '../../data/local/database_helper.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../domain/models/dossier.dart';
 
 class DossierRepository {
-  Future<Result<Dossier?, String>> fetchDossier(String userId) async {
+  final _db = FirebaseFirestore.instance;
+
+  Future<Result<Dossier?, String>> fetchDossier(String matricule) async {
     try {
-      final db = await DatabaseHelper.instance();
-      final rows = await db.query(
-        'dossiers',
-        where: 'enseignant_id = ?',
-        whereArgs: [userId],
-        orderBy: 'created_at DESC',
-        limit: 1,
-      );
-      if (rows.isEmpty) return const Ok(null);
+      final dossierSnap = await _db
+          .collection('dossiers')
+          .where('enseignant_id', isEqualTo: matricule)
+          .orderBy('created_at', descending: true)
+          .limit(1)
+          .get();
 
-      final row = rows.first;
-      final histRows = await db.query(
-        'dossier_historique',
-        where: 'dossier_id = ?',
-        whereArgs: [row['id']],
-        orderBy: 'date ASC',
-      );
+      if (dossierSnap.docs.isEmpty) return const Ok(null);
+      final doc = dossierSnap.docs.first;
 
+      final histSnap = await _db
+          .collection('dossier_historique')
+          .where('dossier_id', isEqualTo: doc.id)
+          .orderBy('date')
+          .get();
+
+      final data = doc.data();
       final dossier = Dossier.fromJson({
-        ...row,
-        'historique': histRows,
+        ...data,
+        'id': doc.id,
+        'created_at': _iso(data['created_at']),
+        'historique': histSnap.docs.map((h) {
+          final hd = h.data();
+          return {...hd, 'date': _iso(hd['date'])};
+        }).toList(),
       });
       return Ok(dossier);
     } catch (e) {
@@ -34,11 +39,9 @@ class DossierRepository {
     }
   }
 
-  /// Émet une fois avec les données actuelles. Pour une vraie mise à jour
-  /// temps réel, appeler loadDossier() depuis le ViewModel.
-  Stream<Dossier?> watchDossier(String userId) {
-    return Stream.fromFuture(
-      fetchDossier(userId).then((r) => r.isOk ? r.value : null),
-    );
+  String _iso(dynamic ts) {
+    if (ts is Timestamp) return ts.toDate().toIso8601String();
+    if (ts is String) return ts;
+    return DateTime.now().toIso8601String();
   }
 }

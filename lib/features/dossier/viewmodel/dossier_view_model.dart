@@ -1,14 +1,13 @@
 import 'package:flutter/foundation.dart';
-import '../../../core/network/supabase_client.dart';
+import '../../../core/firebase/audit_service.dart';
+import '../../../core/firebase/firebase_service.dart';
 import '../../../core/security/key_manager.dart';
 import '../../../core/utils/result.dart';
-import '../../../data/local/database_helper.dart';
 import '../../../data/repositories/dossier_repository.dart';
 import '../../../domain/models/dossier.dart';
 
 class DossierViewModel extends ChangeNotifier {
   final DossierRepository _repo;
-
   DossierViewModel(this._repo);
 
   Dossier? _dossier;
@@ -31,8 +30,8 @@ class DossierViewModel extends ChangeNotifier {
   }
 
   Future<void> loadDossier() async {
-    final userId = SupabaseService.currentUserId;
-    if (userId == null) {
+    final matricule = FirebaseService.currentMatricule;
+    if (matricule == null) {
       _error = 'Utilisateur non authentifié.';
       notifyListeners();
       return;
@@ -42,7 +41,7 @@ class DossierViewModel extends ChangeNotifier {
     notifyListeners();
 
     await verifyAuditChain();
-    final result = await _repo.fetchDossier(userId);
+    final result = await _repo.fetchDossier(matricule);
 
     _loading = false;
     result.fold(
@@ -53,12 +52,7 @@ class DossierViewModel extends ChangeNotifier {
   }
 
   Future<void> verifyAuditChain() async {
-    _chainIntact = await DatabaseHelper.verifyAuditChain();
+    _chainIntact = await AuditService.verifyChain();
     notifyListeners();
-  }
-
-  Stream<Dossier?> watchDossier() {
-    final userId = SupabaseService.currentUserId ?? '';
-    return _repo.watchDossier(userId);
   }
 }

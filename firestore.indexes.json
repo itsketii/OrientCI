@@ -1,0 +1,46 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "dossiers",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "enseignant_id", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "dossier_historique",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "dossier_id", "order": "ASCENDING" },
+        { "fieldPath": "date", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "postes_vacants",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "statut_validation", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "postes_vacants",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "declare_par", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "postes_vacants",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "circonscription", "order": "ASCENDING" },
+        { "fieldPath": "statut_validation", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

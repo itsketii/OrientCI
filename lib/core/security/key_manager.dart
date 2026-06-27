@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 
@@ -28,6 +28,8 @@ class KeyManager {
 
   static Future<void> clearAll() => _storage.deleteAll();
 
+  // 256 bits from Random.secure() — cryptographically strong CSPRNG.
+  // Ancien code utilisait identityHashCode + DateTime (prévisible, non sûr).
   static String _generateSecureKey() {
     final rand = Random.secure();
     final bytes = Uint8List(32);
@@ -38,20 +40,28 @@ class KeyManager {
   }
 
   static Future<bool> requireBiometricUnlock() async {
-    if (kIsWeb) return true;
-
-    try {
-      final auth = LocalAuthentication();
-      final canCheck =
-          await auth.canCheckBiometrics || await auth.isDeviceSupported();
-      if (!canCheck) return true;
-      return auth.authenticate(
-        localizedReason: 'Confirmez votre identité pour continuer',
-        options:
-            const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
-      );
-    } catch (_) {
-      return true;
-    }
+    final enabled = await isBiometricEnabled();
+    if (!enabled) return true;
+    final auth = LocalAuthentication();
+    final canCheck =
+        await auth.canCheckBiometrics || await auth.isDeviceSupported();
+    if (!canCheck) return true;
+    return auth.authenticate(
+      localizedReason: 'Confirmez votre identité pour continuer',
+      options:
+          const AuthenticationOptions(biometricOnly: false, stickyAuth: true),
+    );
   }
+
+  static const _biometricPrefAlias = 'orientci_biometric_enabled';
+
+  /// Activée par défaut (sécurité maximale) ; l'utilisateur peut la
+  /// désactiver depuis l'écran Profil & sécurité.
+  static Future<bool> isBiometricEnabled() async {
+    final v = await _storage.read(key: _biometricPrefAlias);
+    return v != 'false';
+  }
+
+  static Future<void> setBiometricEnabled(bool enabled) =>
+      _storage.write(key: _biometricPrefAlias, value: enabled.toString());
 }

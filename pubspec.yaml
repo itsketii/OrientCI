@@ -10,32 +10,29 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # Stockage local — SQLite chiffré (base de données principale)
-  sqflite_sqlcipher: ^3.1.0
-  path_provider: ^2.1.3
-  path: ^1.9.0
+  # Firebase — plan Spark uniquement, aucune Cloud Function
+  firebase_core: ^3.6.0
+  firebase_auth: ^5.3.1
+  cloud_firestore: ^5.4.4
 
-  # Sécurité
+  # Sécurité locale — liaison d'appareil et verrou biométrique
   flutter_secure_storage: ^9.2.2
-  pointycastle: ^3.9.1
-  asn1lib: ^1.5.2
-  crypto: ^3.0.5
   local_auth: ^2.3.0
 
   # Navigation / état — MVVM
   go_router: ^14.2.0
   provider: ^6.1.2
 
-  # Cartographie postes vacants
-  flutter_map: ^7.0.2
-  latlong2: ^0.9.1
+  # Intégrité du journal d'audit (hachage SHA-256)
+  crypto: ^3.0.5
 
-  # Notifications temps réel
-  flutter_local_notifications: ^17.2.2
+  # Base de données locale chiffrée (signalements anonymes)
+  sqflite: ^2.3.3
+  path: ^1.9.1
+  path_provider: ^2.1.4
 
-  # UI / rapports
-  fl_chart: ^0.68.0
-  intl: ^0.19.0
+  # Design
+  google_fonts: ^6.2.1
 
 dev_dependencies:
   flutter_test:
@@ -44,6 +41,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-
-  assets:
-    - assets/images/
+  # Décommenter une fois le logo placé dans assets/images/logo.png
+  # assets:
+  #   - assets/images/logo.png

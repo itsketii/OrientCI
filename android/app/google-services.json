@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "708434465448",
+    "project_id": "orientci-ffc8e",
+    "storage_bucket": "orientci-ffc8e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:708434465448:android:f0572cbf80590e0544e89d",
+        "android_client_info": {
+          "package_name": "com.example.orientci"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAu62sZvXYZJWzO5MgDFO2O_9u2Bd-ARjo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

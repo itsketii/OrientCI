@@ -1,62 +1,75 @@
-import '../../core/network/supabase_client.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../core/firebase/firebase_service.dart';
 import '../../core/utils/result.dart';
-import '../../data/local/database_helper.dart';
 import '../../domain/models/score_ia.dart';
 
+/// Sans Cloud Functions (plan Spark), le calcul du score revient côté
+/// client. Honnêteté sur le compromis : ce n'est plus une source de
+/// vérité unique infalsifiable côté serveur — un utilisateur très
+/// motivé pourrait patcher l'app pour falsifier l'affichage de son
+/// propre score. Mais ça ne change rien à la sécurité réelle des
+/// données : les règles Firestore restent les seules à décider quel
+/// poste est lisible, et la déclaration/validation des postes reste
+/// strictement contrôlée côté serveur (firestore.rules). Seul l'
+/// "affichage" du score recalculé perd sa garantie serveur.
 class ScoreRepository {
-  /// Calcule le score de compatibilité enseignant ↔ poste entièrement en
-  /// local (lecture SQLite). Aucun serveur requis.
-  ///
-  /// Critères (total possible ≈ 95 pts, clampé à 100) :
-  ///   +40  spécialité correspond à la matière du poste
-  ///   -10  spécialité non correspondante
-  ///   +30  zone souhaitée = région du poste
-  ///   0‒15 ancienneté (3 pts / an, max 15 pts)
-  ///   +10  urgence critique / +5 urgent / 0 moyen / -5 faible
+  final _db = FirebaseFirestore.instance;
+
   Future<Result<ScoreIA, String>> fetchScore(String posteId) async {
     try {
-      final userId = SupabaseService.currentUserId;
-      if (userId == null) return const Err('Utilisateur non authentifié.');
+      final dossier = await _fetchOwnDossier();
+      if (dossier == null) return const Err('Dossier introuvable.');
 
-      final db = await DatabaseHelper.instance();
+      final posteDoc = await _db.collection('postes_vacants').doc(posteId).get();
+      if (!posteDoc.exists) return const Err('Poste introuvable.');
 
-      final posteRows = await db.query(
-        'postes_vacants',
-        where: 'id = ?',
-        whereArgs: [posteId],
-        limit: 1,
-      );
-      if (posteRows.isEmpty) return const Err('Poste introuvable.');
-
-      final dossierRows = await db.query(
-        'dossiers',
-        where: 'enseignant_id = ?',
-        whereArgs: [userId],
-        orderBy: 'created_at DESC',
-        limit: 1,
-      );
-      if (dossierRows.isEmpty) return const Err('Dossier introuvable.');
-
-      return Ok(_calculer(dossierRows.first, posteRows.first));
+      return Ok(_calculer(dossier, {...posteDoc.data()!, 'id': posteDoc.id}));
     } catch (e) {
       return Err('Erreur de calcul : ${e.toString()}');
     }
   }
 
-  ScoreIA _calculer(
-    Map<String, dynamic> dossier,
-    Map<String, dynamic> poste,
-  ) {
+  Future<Result<List<ScoreIA>, String>> fetchRecommendations() async {
+    try {
+      final dossier = await _fetchOwnDossier();
+      if (dossier == null) return const Err('Dossier introuvable.');
+
+      final postesSnap = await _db
+          .collection('postes_vacants')
+          .where('statut_validation', isEqualTo: 'valide')
+          .get();
+
+      final scores = postesSnap.docs
+          .map((d) => _calculer(dossier, {...d.data(), 'id': d.id}))
+          .toList()
+        ..sort((a, b) => b.totalScore.compareTo(a.totalScore));
+
+      return Ok(scores);
+    } catch (e) {
+      return Err('Erreur : ${e.toString()}');
+    }
+  }
+
+  Future<Map<String, dynamic>?> _fetchOwnDossier() async {
+    final uid = FirebaseService.currentUid;
+    if (uid == null) return null;
+    final snap = await _db
+        .collection('dossiers')
+        .where('enseignant_id', isEqualTo: uid)
+        .orderBy('created_at', descending: true)
+        .limit(1)
+        .get();
+    return snap.docs.isEmpty ? null : snap.docs.first.data();
+  }
+
+  ScoreIA _calculer(Map<String, dynamic> dossier, Map<String, dynamic> poste) {
     final criteres = <ScoreCriterion>[];
     var total = 0;
 
-    // ── Critère 1 : Spécialité ↔ Matière ──────────────────────────────────
     final specialite = _norm(dossier['specialite'] as String? ?? '');
     final matiere = _norm(poste['matiere'] as String? ?? '');
-    final specialiteMatch = specialite.isNotEmpty &&
-        matiere.isNotEmpty &&
+    final specialiteMatch = specialite.isNotEmpty && matiere.isNotEmpty &&
         (specialite.contains(matiere) || matiere.contains(specialite));
-
     if (specialiteMatch) {
       criteres.add(const ScoreCriterion(label: 'Spécialité correspondante', points: 40));
       total += 40;
@@ -65,13 +78,10 @@ class ScoreRepository {
       total -= 10;
     }
 
-    // ── Critère 2 : Zone souhaitée ↔ Région du poste ──────────────────────
     final zone = _norm(dossier['zone_souhaitee'] as String? ?? '');
     final region = _norm(poste['region'] as String? ?? '');
-    final zoneMatch = zone.isNotEmpty &&
-        region.isNotEmpty &&
+    final zoneMatch = zone.isNotEmpty && region.isNotEmpty &&
         (zone.contains(region) || region.contains(zone));
-
     if (zoneMatch) {
       criteres.add(const ScoreCriterion(label: 'Zone souhaitée correspondante', points: 30));
       total += 30;
@@ -79,7 +89,6 @@ class ScoreRepository {
       criteres.add(const ScoreCriterion(label: 'Zone différente de la demande', points: 0));
     }
 
-    // ── Critère 3 : Ancienneté (3 pts/an, max 15) ─────────────────────────
     final anciennete = (dossier['anciennete_annees'] as int?) ?? 0;
     final anciennetePts = (anciennete * 3).clamp(0, 15);
     if (anciennetePts > 0) {
@@ -90,13 +99,12 @@ class ScoreRepository {
       total += anciennetePts;
     }
 
-    // ── Critère 4 : Urgence du poste ──────────────────────────────────────
     final urgence = poste['urgence'] as String? ?? 'moyen';
     final (urgencePts, urgenceLabel) = switch (urgence) {
       'critique' => (10, 'Poste en urgence critique'),
-      'urgent'   => (5,  'Poste urgent'),
-      'faible'   => (-5, "Taux d'encadrement suffisant sur la zone"),
-      _          => (0,  ''),
+      'urgent' => (5, 'Poste urgent'),
+      'faible' => (-5, "Taux d'encadrement suffisant sur la zone"),
+      _ => (0, ''),
     };
     if (urgencePts != 0) {
       criteres.add(ScoreCriterion(label: urgenceLabel, points: urgencePts));
@@ -104,13 +112,14 @@ class ScoreRepository {
     }
 
     final score = total.clamp(0, 100);
-    final explication = _explication(score, specialiteMatch, zoneMatch);
-
     return ScoreIA(
       posteId: poste['id'] as String,
+      matiere: poste['matiere'] as String?,
+      region: poste['region'] as String?,
+      urgence: poste['urgence'] as String?,
       totalScore: score,
       criteres: criteres,
-      explication: explication,
+      explication: _explication(score, specialiteMatch, zoneMatch),
       calculatedAt: DateTime.now(),
     );
   }

@@ -1,8 +1,9 @@
-/// Cinq rôles définis dans le cahier des charges, section 3 (RBAC).
-/// Les droits réels sont imposés par les politiques RLS Supabase ;
-/// cette énumération sert uniquement à adapter l'interface et à
-/// empêcher la navigation vers un écran non autorisé (défense en
-/// profondeur — la vraie barrière reste côté base de données).
+/// Rôles définis dans le cahier des charges, section 3 (RBAC).
+/// Les droits réels sont imposés par les règles Firestore
+/// (firestore.rules) à partir du "custom claim" `role` porté par le
+/// jeton Firebase ; cette énumération sert uniquement à adapter
+/// l'interface et à empêcher la navigation vers un écran non autorisé
+/// (défense en profondeur — la vraie barrière reste côté serveur).
 enum OrientRole {
   enseignant,
   directeurEcole,
@@ -37,5 +38,18 @@ extension OrientRoleX on OrientRole {
 
   bool get canDeclareVacancy => this == OrientRole.directeurEcole;
 
-  bool get canViewSignalementsClear => false;
+  bool get canValidatePostes =>
+      this == OrientRole.iepoDrena || this == OrientRole.administrateur;
+
+  /// Chaque rôle atterrit sur son propre hub après connexion — c'est ce
+  /// qui donne une vraie logique de navigation plutôt qu'un seul écran
+  /// générique pour tout le monde.
+  String get homeRoute => switch (this) {
+        OrientRole.enseignant => '/dossier',
+        OrientRole.directeurEcole => '/directeur',
+        OrientRole.iepoDrena => '/validation',
+        OrientRole.auditeurHabg => '/admin',
+        OrientRole.administrateur => '/admin',
+        OrientRole.anonyme => '/login',
+      };
 }

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/network/supabase_client.dart';
+import '../../core/firebase/firebase_service.dart';
 import '../../core/theme/app_theme.dart';
-import '../../data/local/database_helper.dart';
+import '../../routing/role.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -23,7 +23,6 @@ class _SplashScreenState extends State<SplashScreen>
       vsync: this,
       duration: const Duration(milliseconds: 700),
     );
-    // Démarre à 0.88 → 1.0 (jamais invisible — le contenu est toujours visible)
     _scaleAnim = Tween<double>(begin: 0.88, end: 1.0).animate(
       CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
     );
@@ -33,18 +32,20 @@ class _SplashScreenState extends State<SplashScreen>
 
   Future<void> _init() async {
     try {
-      await DatabaseHelper.instance();
+      await FirebaseService.init();
     } catch (e) {
-      // La base a échoué à s'ouvrir (SQLCipher non disponible, chemin invalide…)
-      // On continue quand même : l'utilisateur verra une erreur sur l'écran suivant.
-      debugPrint('DatabaseHelper init error: $e');
+      debugPrint('FirebaseService init error: $e');
     }
 
-    // Laisse l'animation se terminer
     await Future.delayed(const Duration(milliseconds: 1200));
 
     if (!mounted) return;
-    context.go(SupabaseService.isLoggedIn ? '/dossier' : '/login');
+    if (!FirebaseService.isLoggedIn) {
+      context.go('/login');
+      return;
+    }
+    final role = OrientRoleX.fromString(FirebaseService.currentRole);
+    context.go(role.homeRoute);
   }
 
   @override
@@ -56,52 +57,61 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: OrientColors.navy,
-      body: Center(
-        child: ScaleTransition(
-          scale: _scaleAnim,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Logo — fallback icône si le fichier n'est pas encore placé
-              Image.asset(
-                'assets/images/logo.png',
-                width: 130,
-                errorBuilder: (_, __, ___) => const Icon(
-                  Icons.explore,
-                  color: OrientColors.orange,
-                  size: 80,
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [OrientColors.navy, OrientColors.navyDark],
+          ),
+        ),
+        child: Center(
+          child: ScaleTransition(
+            scale: _scaleAnim,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Image.asset(
+                  'assets/images/logo.png',
+                  width: 130,
+                  errorBuilder: (_, __, ___) => Container(
+                    width: 88,
+                    height: 88,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.06),
+                      border: Border.all(color: OrientColors.orange.withValues(alpha: 0.4)),
+                    ),
+                    child: const Icon(Icons.explore, color: OrientColors.orange, size: 44),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                'ORIENTCI',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 2.5,
+                const SizedBox(height: 24),
+                const Text(
+                  'ORIENTCI',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 2.5,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Chaque affectation, tracée et juste.',
-                style: TextStyle(
-                  color: Color(0xFFB7C0E6),
-                  fontSize: 13,
-                  letterSpacing: 0.3,
+                const SizedBox(height: 8),
+                const Text(
+                  'Chaque affectation, tracée et juste.',
+                  style: TextStyle(
+                    color: Color(0xFFB7C0E6),
+                    fontSize: 13,
+                    letterSpacing: 0.3,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 40),
-              const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: OrientColors.orange,
+                const SizedBox(height: 40),
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: OrientColors.orange),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

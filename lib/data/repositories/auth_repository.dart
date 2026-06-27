@@ -1,185 +1,230 @@
-import 'dart:convert';
-import 'package:crypto/crypto.dart';
-import '../../core/network/supabase_client.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import '../../core/firebase/audit_service.dart';
+import '../../core/firebase/device_session.dart';
+import '../../core/firebase/firebase_service.dart';
 import '../../core/utils/result.dart';
 import '../../core/utils/validators.dart';
-import '../local/database_helper.dart';
 
 class AuthRepository {
   static const _maxAttempts = 5;
   static const _cooldownMinutes = 5;
-
   final _attemptLog = <DateTime>[];
+
+  final _db = FirebaseFirestore.instance;
+  final _auth = FirebaseAuth.instance;
 
   bool get _isRateLimited {
     final now = DateTime.now();
-    _attemptLog.removeWhere(
-      (t) => now.difference(t).inMinutes >= _cooldownMinutes,
-    );
+    _attemptLog.removeWhere((t) => now.difference(t).inMinutes >= _cooldownMinutes);
     return _attemptLog.length >= _maxAttempts;
   }
 
-  /// Étape 1 — vérifie que le matricule existe dans la base locale.
-  Future<Result<void, String>> checkMatricule(String matricule) async {
-    final err = Validators.matricule(matricule);
-    if (err != null) return Err(err);
-    try {
-      final db = await DatabaseHelper.instance();
-      final rows = await db.query(
-        'users',
-        where: 'matricule = ?',
-        whereArgs: [matricule.trim().toUpperCase()],
-        limit: 1,
-      );
-      if (rows.isEmpty) return const Err('Matricule inconnu.');
-      return const Ok(null);
-    } catch (_) {
-      return const Err('Erreur de base de données.');
-    }
-  }
-
-  /// Étape 2 — vérifie le PIN (SHA-256 avec matricule comme sel) et ouvre
-  /// la session locale.
+  /// Connexion via Firebase Auth natif : le matricule devient un email
+  /// synthétique, le PIN devient le mot de passe. Firebase gère lui-même
+  /// la vérification — Google ne nous expose jamais le secret, même
+  /// haché. Notez aussi que Firebase Auth applique son propre
+  /// throttling anti brute-force côté serveur (code
+  /// `too-many-requests`), en plus de notre limiteur local.
   Future<Result<void, String>> login(String matricule, String pin) async {
     if (_isRateLimited) {
       return const Err('Trop de tentatives. Attendez 5 minutes.');
     }
     _attemptLog.add(DateTime.now());
 
+    final pinErr = Validators.pin(pin);
+    if (pinErr != null) return Err(pinErr);
+    final m = matricule.trim().toUpperCase();
+    final mErr = Validators.matricule(m);
+    if (mErr != null) return Err(mErr);
+
     try {
-      final m = matricule.trim().toUpperCase();
-      final pinHash = sha256.convert(utf8.encode('$m:$pin')).toString();
-
-      final db = await DatabaseHelper.instance();
-      final rows = await db.query(
-        'users',
-        where: 'matricule = ? AND pin_hash = ?',
-        whereArgs: [m, pinHash],
-        limit: 1,
+      await _auth.signInWithEmailAndPassword(
+        email: FirebaseService.emailFor(m),
+        password: pin,
       );
-
-      if (rows.isEmpty) return const Err('PIN incorrect.');
-
-      final user = rows.first;
-      await SupabaseService.saveSession(
-        userId: user['id'] as String,
-        role: user['role'] as String,
-      );
-
-      await DatabaseHelper.appendAudit(
-        event: 'connexion',
-        actorRef: m,
-      );
+      await FirebaseService.loadProfile();
+      await DeviceSession.bind(m);
+      await AuditService.append(event: 'connexion', actorRef: m);
 
       _attemptLog.clear();
       return const Ok(null);
+    } on FirebaseAuthException catch (e) {
+      return Err(_friendlyMessage(e));
     } catch (_) {
-      return const Err('Erreur lors de la connexion.');
+      return const Err('Erreur lors de la connexion. Vérifiez votre connexion internet.');
     }
   }
 
+  /// Inscription — réservée au rôle enseignant. firestore.rules
+  /// n'accepte la création d'un profil par son propre auteur que si
+  /// `role == 'enseignant'` : même en modifiant le code Flutter, un
+  /// client ne peut pas s'attribuer un autre rôle, la règle serveur
+  /// refuserait l'écriture.
   Future<Result<void, String>> register({
+    required String matricule,
+    required String pin,
+    required String nom,
+    required String prenom,
+    required String etablissement,
+    required String specialite,
+    required String zoneSouhaitee,
+    required int ancienneteAnnees,
+  }) async {
+    final m = matricule.trim().toUpperCase();
+    final errors = <String?>[
+      Validators.matricule(m),
+      Validators.pin(pin),
+      Validators.nom(nom, champ: 'Nom'),
+      Validators.nom(prenom, champ: 'Prénom'),
+      Validators.requiredField(etablissement, 'Établissement'),
+      Validators.requiredField(specialite, 'Spécialité'),
+      Validators.requiredField(zoneSouhaitee, 'Zone souhaitée'),
+    ].where((e) => e != null).toList();
+    if (errors.isNotEmpty) return Err(errors.first!);
+
+    try {
+      final cred = await _auth.createUserWithEmailAndPassword(
+        email: FirebaseService.emailFor(m),
+        password: pin,
+      );
+      final uid = cred.user!.uid;
+      final now = DateTime.now();
+      final dossierRef = _db.collection('dossiers').doc();
+
+      final batch = _db.batch();
+      batch.set(_db.collection('users').doc(uid), {
+        'matricule': m,
+        'role': 'enseignant',
+        'nom': nom.trim(),
+        'prenom': prenom.trim(),
+        'etablissement': etablissement.trim(),
+        'circonscription': null,
+        'created_at': FieldValue.serverTimestamp(),
+      });
+      batch.set(dossierRef, {
+        'enseignant_id': uid,
+        'statut': 'en_attente',
+        'reference': 'REF-${now.year}-${dossierRef.id.substring(0, 6).toUpperCase()}',
+        'specialite': specialite.trim(),
+        'zone_souhaitee': zoneSouhaitee.trim(),
+        'anciennete_annees': ancienneteAnnees,
+        'created_at': FieldValue.serverTimestamp(),
+      });
+      batch.set(_db.collection('dossier_historique').doc(), {
+        'dossier_id': dossierRef.id,
+        'label': 'Dossier soumis',
+        'date': FieldValue.serverTimestamp(),
+      });
+      await batch.commit();
+
+      await FirebaseService.loadProfile();
+      await DeviceSession.bind(m);
+      await AuditService.append(event: 'inscription', actorRef: m);
+
+      return const Ok(null);
+    } on FirebaseAuthException catch (e) {
+      return Err(_friendlyMessage(e));
+    } catch (_) {
+      return const Err('Erreur lors de la création du compte. Vérifiez votre connexion internet.');
+    }
+  }
+
+  Future<void> signOut() async {
+    final matricule = FirebaseService.currentMatricule ?? 'inconnu';
+    await AuditService.append(event: 'deconnexion', actorRef: matricule);
+    await FirebaseService.signOut();
+  }
+
+  Future<void> forgetDevice() => DeviceSession.forget();
+  Future<String?> deviceMatricule() => DeviceSession.readMatricule();
+
+  static const _allowedStaffRoles = ['directeur_ecole', 'iepp_drena', 'auditeur_habg', 'administrateur'];
+
+  /// Crée un compte institutionnel (directeur, IEPP/DRENA, auditeur,
+  /// administrateur) sans déconnecter l'administrateur qui effectue
+  /// l'opération. Astuce 100% Spark : on crée le compte via une
+  /// seconde instance Firebase isolée (sinon `createUserWithEmailAndPassword`
+  /// connecterait l'appareil au NOUVEAU compte à la place de l'admin),
+  /// on récupère son uid, puis on écrit le profil Firestore en tant
+  /// qu'administrateur — c'est `firestore.rules` qui vérifie que seul
+  /// un administrateur peut écrire un rôle hors "enseignant".
+  Future<Result<void, String>> provisionStaff({
     required String matricule,
     required String pin,
     required String role,
     required String nom,
     required String prenom,
-    String? etablissement,
     String? circonscription,
-    String? specialite,
-    String? zoneSouhaitee,
-    int ancienneteAnnees = 0,
   }) async {
-    final matriculeError = Validators.matricule(matricule);
-    if (matriculeError != null) return Err(matriculeError);
-
-    final pinError = Validators.pin(pin);
-    if (pinError != null) return Err(pinError);
-
-    if (nom.trim().length < 2 || prenom.trim().length < 2) {
-      return const Err('Nom et prénom requis.');
+    if (FirebaseService.currentRole != 'administrateur') {
+      return const Err('Réservé aux administrateurs.');
     }
+    final m = matricule.trim().toUpperCase();
+    if (!_allowedStaffRoles.contains(role)) {
+      return const Err('Rôle invalide.');
+    }
+    if ((role == 'directeur_ecole' || role == 'iepp_drena') &&
+        (circonscription == null || circonscription.trim().isEmpty)) {
+      return const Err('Circonscription requise pour ce rôle.');
+    }
+    final mErr = Validators.matricule(m);
+    if (mErr != null) return Err(mErr);
+    final pinErr = Validators.pin(pin);
+    if (pinErr != null) return Err(pinErr);
 
-    const allowedRoles = {
-      'enseignant',
-      'directeur_ecole',
-      'iepp_drena',
-      'auditeur_habg',
-    };
-    if (!allowedRoles.contains(role)) return const Err('Rôle invalide.');
-
+    FirebaseApp? secondaryApp;
     try {
-      final db = await DatabaseHelper.instance();
-      final normalizedMatricule = matricule.trim().toUpperCase();
-      final existing = await db.query(
-        'users',
-        where: 'matricule = ?',
-        whereArgs: [normalizedMatricule],
-        limit: 1,
+      secondaryApp = await Firebase.initializeApp(
+        name: 'provisioning-${DateTime.now().millisecondsSinceEpoch}',
+        options: Firebase.app().options,
       );
-      if (existing.isNotEmpty) return const Err('Ce matricule existe déjà.');
+      final secondaryAuth = FirebaseAuth.instanceFor(app: secondaryApp);
+      final cred = await secondaryAuth.createUserWithEmailAndPassword(
+        email: FirebaseService.emailFor(m),
+        password: pin,
+      );
+      final newUid = cred.user!.uid;
+      await secondaryAuth.signOut();
 
-      final now = DateTime.now().toIso8601String();
-      final userId = DatabaseHelper.generateId();
-      final pinHash =
-          sha256.convert(utf8.encode('$normalizedMatricule:$pin')).toString();
-
-      await db.transaction((txn) async {
-        await txn.insert('users', {
-          'id': userId,
-          'matricule': normalizedMatricule,
-          'pin_hash': pinHash,
-          'role': role,
-          'nom': nom.trim(),
-          'prenom': prenom.trim(),
-          'etablissement': _blankToNull(etablissement),
-          'circonscription': _blankToNull(circonscription),
-          'created_at': now,
-        });
-
-        if (role == 'enseignant') {
-          final dossierId = DatabaseHelper.generateId();
-          final reference =
-              'REF-${DateTime.now().year}-${normalizedMatricule.replaceAll('-', '')}';
-          await txn.insert('dossiers', {
-            'id': dossierId,
-            'enseignant_id': userId,
-            'statut': 'en_attente',
-            'reference': reference,
-            'specialite': _blankToNull(specialite),
-            'zone_souhaitee': _blankToNull(zoneSouhaitee),
-            'anciennete_annees': ancienneteAnnees,
-            'created_at': now,
-          });
-          await txn.insert('dossier_historique', {
-            'id': DatabaseHelper.generateId(),
-            'dossier_id': dossierId,
-            'label': 'Compte créé et dossier soumis',
-            'date': now,
-          });
-        }
+      await _db.collection('users').doc(newUid).set({
+        'matricule': m,
+        'role': role,
+        'nom': nom.trim(),
+        'prenom': prenom.trim(),
+        'circonscription': circonscription?.trim(),
+        'created_at': FieldValue.serverTimestamp(),
       });
 
-      await SupabaseService.saveSession(userId: userId, role: role);
-      await DatabaseHelper.appendAudit(
-        event: 'inscription:$role',
-        actorRef: normalizedMatricule,
-      );
+      await AuditService.append(event: 'provisionnement:$role', actorRef: FirebaseService.currentMatricule ?? 'admin');
       return const Ok(null);
-    } catch (_) {
-      return const Err('Inscription impossible pour le moment.');
+    } on FirebaseAuthException catch (e) {
+      return Err(_friendlyMessage(e));
+    } catch (e) {
+      return Err('Erreur : ${e.toString()}');
+    } finally {
+      await secondaryApp?.delete();
     }
   }
 
-  Future<void> signOut() async {
-    final matricule = SupabaseService.currentUserId ?? 'inconnu';
-    await DatabaseHelper.appendAudit(event: 'deconnexion', actorRef: matricule);
-    await SupabaseService.signOut();
-  }
-
-  String? _blankToNull(String? value) {
-    final trimmed = value?.trim();
-    if (trimmed == null || trimmed.isEmpty) return null;
-    return trimmed;
+  String _friendlyMessage(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'user-not-found':
+      case 'invalid-credential':
+        return 'Matricule inconnu.';
+      case 'wrong-password':
+        return 'PIN incorrect.';
+      case 'email-already-in-use':
+        return 'Ce matricule possède déjà un compte.';
+      case 'weak-password':
+        return 'Le PIN doit contenir 6 chiffres.';
+      case 'too-many-requests':
+        return 'Trop de tentatives. Réessayez plus tard.';
+      case 'network-request-failed':
+        return 'Pas de connexion internet.';
+      default:
+        return 'Identifiants invalides.';
+    }
   }
 }

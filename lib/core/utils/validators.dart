@@ -17,9 +17,38 @@ class Validators {
     return null;
   }
 
+  static String? nom(String? value, {String champ = 'Nom'}) {
+    if (value == null || value.trim().isEmpty) return '$champ requis';
+    final v = value.trim();
+    if (v.length < 2) return '$champ trop court';
+    if (!RegExp(r"^[A-Za-zÀ-ÿ\s\-']+$").hasMatch(v)) {
+      return '$champ : lettres uniquement';
+    }
+    return null;
+  }
+
+  static String? requiredField(String? value, String champ) {
+    if (value == null || value.trim().isEmpty) return '$champ requis';
+    return null;
+  }
+
+  static String? confirmPin(String? pin, String? confirm) {
+    final base = Validators.pin(confirm);
+    if (base != null) return base;
+    if (pin != confirm) return 'Les deux codes ne correspondent pas';
+    return null;
+  }
+
+  static String? anciennete(String? value) {
+    if (value == null || value.trim().isEmpty) return 'Ancienneté requise';
+    final n = int.tryParse(value.trim());
+    if (n == null || n < 0 || n > 45) return 'Valeur invalide (0 à 45 ans)';
+    return null;
+  }
+
   static String? signalementText(String? value) {
-    if (value == null || value.trim().isEmpty) return 'Description requise';
-    if (value.trim().length < 20) return 'Description trop courte (20 caractères min.)';
+    if (value == null || value.trim().isEmpty) return 'Texte requis';
+    if (value.trim().length < 20) return 'Le signalement doit faire au moins 20 caractères';
     return null;
   }
 }

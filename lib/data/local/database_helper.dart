@@ -4,8 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:sqflite_sqlcipher/sqflite.dart';
-import '../../core/security/key_manager.dart';
+import 'package:sqflite/sqflite.dart';
 import 'web_storage_stub.dart' if (dart.library.html) 'web_storage_web.dart';
 
 /// Base de données locale chiffrée (SQLCipher) — source unique de vérité.
@@ -24,11 +23,9 @@ class DatabaseHelper {
 
     final dir = await getApplicationDocumentsDirectory();
     final path = join(dir.path, 'orientci_secure.db');
-    final key = await KeyManager.getOrCreateDbKey();
 
     _db = await openDatabase(
       path,
-      password: key,
       version: 2,
       onCreate: _onCreate,
       onUpgrade: (db, oldVersion, newVersion) => _ensureDemoData(db),

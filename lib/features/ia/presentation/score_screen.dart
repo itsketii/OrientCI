@@ -65,26 +65,13 @@ class _ScoreContent extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Text(
-              '${score.totalScore}',
-              style: const TextStyle(
-                  fontSize: 36,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF0B4F3D)),
-            ),
-            const Text('/100',
-                style: TextStyle(
-                    fontSize: 14, color: OrientColors.textSecondary)),
-          ],
+        Center(child: _ScoreGauge(score: score.totalScore)),
+        const SizedBox(height: 6),
+        const Center(
+          child: Text('Score de compatibilité',
+              style: TextStyle(fontSize: 12, color: OrientColors.textSecondary)),
         ),
-        const Text('Score de compatibilité',
-            style: TextStyle(
-                fontSize: 12, color: OrientColors.textSecondary)),
-        const SizedBox(height: 18),
+        const SizedBox(height: 24),
         ...score.criteres.map((c) => _CriterionRow(criterion: c)),
         const SizedBox(height: 12),
         Container(
@@ -133,4 +120,82 @@ class _CriterionRow extends StatelessWidget {
       ),
     );
   }
+}
+
+
+class _ScoreGauge extends StatelessWidget {
+  final int score;
+  const _ScoreGauge({required this.score});
+
+  Color get _color {
+    if (score >= 80) return OrientColors.success;
+    if (score >= 50) return OrientColors.warning;
+    return OrientColors.danger;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 132,
+      height: 132,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          CustomPaint(
+            size: const Size(132, 132),
+            painter: _GaugePainter(progress: score / 100, color: _color),
+          ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$score',
+                style: TextStyle(fontSize: 34, fontWeight: FontWeight.w700, color: _color),
+              ),
+              const Text('/ 100', style: TextStyle(fontSize: 12, color: OrientColors.textSecondary)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GaugePainter extends CustomPainter {
+  final double progress;
+  final Color color;
+  const _GaugePainter({required this.progress, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.width / 2 - 8;
+
+    final track = Paint()
+      ..color = OrientColors.border
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 10
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(center, radius, track);
+
+    final arc = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 10
+      ..strokeCap = StrokeCap.round;
+
+    const startAngle = -1.5708; // -90°, départ en haut
+    final sweep = progress.clamp(0.0, 1.0) * 6.28319; // 2π
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      startAngle,
+      sweep,
+      false,
+      arc,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _GaugePainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.color != color;
 }

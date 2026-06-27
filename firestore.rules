@@ -1,0 +1,111 @@
+rules_version = '2';
+
+// Plan Spark uniquement — aucune Cloud Function. Le rôle et la
+// circonscription ne sont plus des "custom claims" (ça nécessite
+// l'Admin SDK donc une fonction serveur) : ils vivent dans le document
+// Firestore users/{uid}, lu ici via get() à chaque règle qui en a besoin.
+// C'est `get()` qui fait tout le travail de RBAC, gratuitement.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function role() {
+      return userDoc().data.role;
+    }
+
+    function isOwnDossier(data) {
+      return data.enseignant_id == request.auth.uid;
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // users — ne contient plus de secret (Firebase Auth gère le mot
+    // de passe lui-même), donc chacun peut lire SON PROPRE profil.
+    // La création est limitée par rôle :
+    //   - un enseignant peut créer son propre profil (auto-inscription)
+    //   - tout autre rôle ne peut être créé que par un administrateur
+    //     déjà authentifié (voir AuthRepository.provisionStaff)
+    // Le rôle ne peut jamais être modifié après création (update).
+    // ───────────────────────────────────────────────────────────────
+    match /users/{userId} {
+      allow read: if request.auth != null && (
+        request.auth.uid == userId ||
+        role() in ['iepp_drena', 'auditeur_habg', 'administrateur']
+      );
+      allow create: if request.auth != null && (
+        (request.auth.uid == userId && request.resource.data.role == 'enseignant') ||
+        (role() == 'administrateur' &&
+          request.resource.data.role in ['directeur_ecole', 'iepp_drena', 'auditeur_habg', 'administrateur'])
+      );
+      allow update: if request.auth.uid == userId &&
+        request.resource.data.role == resource.data.role;
+      allow delete: if role() == 'administrateur';
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // dossiers — un enseignant ne voit que le sien ; IEPP/DRENA,
+    // auditeur et administrateur voient tout.
+    // ───────────────────────────────────────────────────────────────
+    match /dossiers/{dossierId} {
+      allow read: if request.auth != null && (
+        isOwnDossier(resource.data) ||
+        role() in ['iepp_drena', 'auditeur_habg', 'administrateur']
+      );
+      allow create: if request.auth != null &&
+        request.resource.data.enseignant_id == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /dossier_historique/{entryId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null;
+      allow update, delete: if false;
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // postes_vacants — la visibilité dépend du statut : un poste
+    // "en_attente" ou "rejete" n'est visible que par son auteur et les
+    // rôles de validation. Update limité aux seuls champs de décision.
+    // ───────────────────────────────────────────────────────────────
+    match /postes_vacants/{posteId} {
+      allow read: if request.auth != null && (
+        resource.data.statut_validation == 'valide' ||
+        resource.data.declare_par == request.auth.uid ||
+        role() in ['iepp_drena', 'auditeur_habg', 'administrateur']
+      );
+      allow create: if request.auth != null &&
+        role() == 'directeur_ecole' &&
+        request.resource.data.declare_par == request.auth.uid &&
+        request.resource.data.statut_validation == 'en_attente';
+      allow update: if request.auth != null &&
+        role() in ['iepp_drena', 'administrateur'] &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['statut_validation', 'commentaire_validation']);
+      allow delete: if role() == 'administrateur';
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // audit_log — création libre pour tout utilisateur authentifié,
+    // jamais de modification ni suppression. Lecture réservée aux
+    // rôles de contrôle.
+    // ───────────────────────────────────────────────────────────────
+    match /audit_log/{entryId} {
+      allow create: if request.auth != null;
+      allow update, delete: if false;
+      allow read: if request.auth != null &&
+        role() in ['iepp_drena', 'auditeur_habg', 'administrateur'];
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // textes_officiels — lecture ouverte à tout utilisateur connecté,
+    // écriture réservée à l'administrateur.
+    // ───────────────────────────────────────────────────────────────
+    match /textes_officiels/{texteId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && role() == 'administrateur';
+    }
+  }
+}
